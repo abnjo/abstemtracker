@@ -1142,6 +1142,32 @@ details.collapsible-box > .collapsible-body {
   background: var(--status-x) !important;
   color: #fff !important;
 }
+.tracker-row-draggable {
+  transition: background 0.1s ease;
+}
+.tracker-row-draggable.drag-over-top {
+  box-shadow: inset 0 2px 0 var(--fg);
+}
+.tracker-row-draggable.drag-over-bottom {
+  box-shadow: inset 0 -2px 0 var(--fg);
+}
+.tracker-drag-handle {
+  cursor: grab;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0 3px;
+  user-select: none;
+}
+.tracker-drag-handle:active {
+  cursor: grabbing;
+}
+.tracker-pos-btn {
+  padding: 0 4px;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  min-width: 26px;
+}
 .radar-box {
   display: flex;
   flex-direction: column;
@@ -2829,9 +2855,9 @@ function getTrackerHTML() {
 
   return `
   <div>
-    <h1>Syllabus GPS Progress Tracker (All 129 Chapters)</h1>
+    <h1>Syllabus GPS Progress Tracker (${state.chapters.length} Chapters)</h1>
 
-    <details class="collapsible-box" style="margin-bottom:12px;">
+    <details class="collapsible-box" style="margin-bottom:10px;">
       <summary><span>${getAppIcon('add')} ADD CUSTOM CHAPTER</span></summary>
       <div class="collapsible-body" style="padding:10px;">
         <div class="flex-row">
@@ -2853,6 +2879,25 @@ function getTrackerHTML() {
       </div>
     </details>
 
+    <details class="collapsible-box" style="margin-bottom:12px;">
+      <summary><span>${getAppIcon('sort')} REORGANIZE &amp; SORT CHAPTERS</span></summary>
+      <div class="collapsible-body" style="padding:10px;">
+        <div style="font-size:11px;color:var(--fg-muted);margin-bottom:8px;">
+          Drag rows by the <code>::</code> handle, click the <strong>#</strong> position number to jump a chapter directly, or use Up/Down arrows on any row. Or apply a quick sort:
+        </div>
+        <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+          <button style="padding:3px 8px;font-size:11px;" onclick="sortTrackerChapters('stage_active')">${getAppIcon('sort')} Active / Highest Stage First</button>
+          <button style="padding:3px 8px;font-size:11px;" onclick="sortTrackerChapters('stage_asc')">${getAppIcon('sort')} Stage (0 &rarr; 9)</button>
+          <button style="padding:3px 8px;font-size:11px;" onclick="sortTrackerChapters('subj')">${getAppIcon('sort')} By Subject</button>
+          <button style="padding:3px 8px;font-size:11px;" onclick="sortTrackerChapters('name')">${getAppIcon('sort')} By Name (A&ndash;Z)</button>
+          <button style="padding:3px 8px;font-size:11px;" onclick="sortTrackerChapters('type')">${getAppIcon('sort')} Root Foundation First</button>
+          <button style="padding:3px 8px;font-size:11px;" onclick="sortTrackerChapters('acc')">${getAppIcon('sort')} By Accuracy (High&rarr;Low)</button>
+          <button style="padding:3px 8px;font-size:11px;" onclick="sortTrackerChapters('d0')">${getAppIcon('sort')} By D0 Date</button>
+          <button style="padding:3px 8px;font-size:11px;margin-left:auto;border-color:var(--status-w);color:var(--status-w);" onclick="sortTrackerChapters('default')">${getAppIcon('refresh')} Reset Syllabus Order</button>
+        </div>
+      </div>
+    </details>
+
     <div class="box">
       <div class="box-header">
         <span>SYLLABUS CHAPTER MASTER LIST (${filteredChapters.length} CHAPTERS)</span>
@@ -2861,14 +2906,28 @@ function getTrackerHTML() {
       ${getSubjectFilterHTML('tracker', filterSubj)}
       <table>
         <thead>
-          <tr><th>Subject</th><th>Chapter</th><th>Type</th><th>GPS Stage</th><th>D0 Date</th><th>Acc</th><th>W/X Log</th><th>Action</th></tr>
+          <tr><th style="width:98px;">Move / #</th><th>Subject</th><th>Chapter</th><th>Type</th><th>GPS Stage</th><th>D0 Date</th><th>Acc</th><th>W/X Log</th><th>Action</th></tr>
         </thead>
         <tbody>
-          ${filteredChapters.map(ch => `
-            <tr style="${ch.stage > 0 ? "background:var(--bg-alt);" : ""}">
-              <td><strong>${ch.subj}</strong></td>
-              <td><strong>${ch.name}</strong></td>
-              <td><span class="tag">${ch.type}</span></td>
+          ${filteredChapters.map((ch, idx) => `
+            <tr class="tracker-row-draggable" draggable="true" data-ch-id="${ch.id}"
+                ondragstart="onChapterDragStart(event, '${ch.id}')"
+                ondragover="onChapterDragOver(event)"
+                ondragleave="onChapterDragLeave(event)"
+                ondrop="onChapterDrop(event, '${ch.id}')"
+                ondragend="onChapterDragEnd(event)"
+                style="${ch.stage > 0 ? "background:var(--bg-alt);" : ""}">
+              <td style="white-space:nowrap;">
+                <div style="display:flex;align-items:center;gap:2px;justify-content:center;">
+                  <span class="tracker-drag-handle" title="Drag row to reorder">::</span>
+                  <button type="button" class="tracker-pos-btn" onclick="moveChapterToPosition('${ch.id}', '${escapeHtml(filterSubj)}')" title="Click to jump chapter to another position #">${idx + 1}</button>
+                  <button type="button" class="btn-mini-step" onclick="moveChapterByStep('${ch.id}', -1, '${escapeHtml(filterSubj)}')" title="Move Up" ${idx === 0 ? 'disabled' : ''}>${getAppIcon('up')}</button>
+                  <button type="button" class="btn-mini-step" onclick="moveChapterByStep('${ch.id}', 1, '${escapeHtml(filterSubj)}')" title="Move Down" ${idx === filteredChapters.length - 1 ? 'disabled' : ''}>${getAppIcon('down')}</button>
+                </div>
+              </td>
+              <td><strong>${escapeHtml(ch.subj)}</strong></td>
+              <td><strong>${escapeHtml(ch.name)}</strong></td>
+              <td><span class="tag">${escapeHtml(ch.type)}</span></td>
               <td>
                 <select onchange="updateChapterStage('${ch.id}', this.value)">
                   ${GPS_STAGES.map(s => `<option value="${s.id}" ${s.id === ch.stage ? "selected" : ""}>${s.name}</option>`).join("")}
@@ -5623,24 +5682,24 @@ function getSessionHierarchyTreeHTML() {
 
   const collapsed = state.treeCollapsed || {};
 
-  // Extract distinct used classifications so far across all identifiers (zero bloating, only used classifications)
-  const usedSubjs = [...new Set(sessions.map(s => s.subject).filter(Boolean))].sort();
-  const usedExams = [...new Set(sessions.map(s => s.exam).filter(Boolean))].sort();
-  const usedBooks = [...new Set(sessions.map(s => s.book).filter(Boolean))].sort();
-  const usedLevels = [...new Set(sessions.map(s => s.level).filter(Boolean))].sort();
-  const usedChapters = [...new Set(sessions.map(s => s.chapterName).filter(Boolean))].sort();
-  const usedSets = [...new Set(sessions.map(s => s.set).filter(Boolean))].sort();
-  const usedSections = [...new Set(sessions.map(s => s.section).filter(Boolean))].sort();
+  // Extract distinct used classifications so far across all identifiers (including blank fallback if used)
+  const usedSubjs = [...new Set(sessions.map(s => getSessionNormalizedField(s, 'subj')))].sort();
+  const usedExams = [...new Set(sessions.map(s => getSessionNormalizedField(s, 'exam')))].sort();
+  const usedBooks = [...new Set(sessions.map(s => getSessionNormalizedField(s, 'book')))].sort();
+  const usedLevels = [...new Set(sessions.map(s => getSessionNormalizedField(s, 'level')))].sort();
+  const usedChapters = [...new Set(sessions.map(s => getSessionNormalizedField(s, 'chapter')))].sort();
+  const usedSets = [...new Set(sessions.map(s => getSessionNormalizedField(s, 'set')))].sort();
+  const usedSections = [...new Set(sessions.map(s => getSessionNormalizedField(s, 'section')))].sort();
 
   // Multi-identifier Filtering
   const filtered = sessions.filter(s => {
-    if (filter.subj && filter.subj !== "All" && (s.subject || "General") !== filter.subj) return false;
-    if (filter.exam && filter.exam !== "All" && (s.exam || "General Exam") !== filter.exam) return false;
-    if (filter.book && filter.book !== "All" && (s.book || "Unassigned Book") !== filter.book) return false;
-    if (filter.level && filter.level !== "All" && (s.level || "General Level") !== filter.level) return false;
-    if (filter.chapter && filter.chapter !== "All" && (s.chapterName || "Unassigned Chapter") !== filter.chapter) return false;
-    if (filter.set && filter.set !== "All" && (s.set || "General Set") !== filter.set) return false;
-    if (filter.section && filter.section !== "All" && (s.section || "General Section") !== filter.section) return false;
+    if (filter.subj && filter.subj !== "All" && getSessionNormalizedField(s, 'subj') !== filter.subj) return false;
+    if (filter.exam && filter.exam !== "All" && getSessionNormalizedField(s, 'exam') !== filter.exam) return false;
+    if (filter.book && filter.book !== "All" && getSessionNormalizedField(s, 'book') !== filter.book) return false;
+    if (filter.level && filter.level !== "All" && getSessionNormalizedField(s, 'level') !== filter.level) return false;
+    if (filter.chapter && filter.chapter !== "All" && getSessionNormalizedField(s, 'chapter') !== filter.chapter) return false;
+    if (filter.set && filter.set !== "All" && getSessionNormalizedField(s, 'set') !== filter.set) return false;
+    if (filter.section && filter.section !== "All" && getSessionNormalizedField(s, 'section') !== filter.section) return false;
     if (search) {
       const match = `${s.chapterName || ''} ${s.subject || ''} ${s.book || ''} ${s.exam || ''} ${s.level || ''} ${s.set || ''} ${s.section || ''}`.toLowerCase();
       if (!match.includes(search)) return false;
@@ -5817,7 +5876,7 @@ function getSessionHierarchyTreeHTML() {
                                                                 <div style="flex:1;min-width:0;margin-right:8px;">
                                                                   <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
                                                                     ${renderSessionMilestoneMarkers(s)}
-                                                                    <strong style="font-size:11.5px;">${escapeHtml(s.chapterName)}</strong>
+                                                                    <strong style="font-size:11.5px;">${escapeHtml(s.chapterName || s.subject || 'Untitled Session')}</strong>
                                                                     ${s.exam ? `<span class="tag" style="font-size:9.5px;cursor:pointer;" onclick="onSessionTreeFilter('exam', '${escapeHtml(s.exam)}')" title="Filter by Exam ${escapeHtml(s.exam)}">${escapeHtml(s.exam)}</span>` : ''}
                                                                     ${s.section ? `<span class="tag" style="font-size:9.5px;cursor:pointer;" onclick="onSessionTreeFilter('section', '${escapeHtml(s.section)}')" title="Filter by Section ${escapeHtml(s.section)}">${escapeHtml(s.section)}</span>` : ''}
                                                                   </div>
@@ -5868,7 +5927,7 @@ function getSessionHierarchyTreeHTML() {
 
 // --- SESSION CREATION (Range-Configurable) ---
 function createPracticeSession(exam, subject, chapterId, book, level, set, section, startQ, endQ, optionStyle, thresholdSec, autoW) {
-  const ch = state.chapters.find(c => c.id === chapterId) || state.chapters[0];
+  const ch = chapterId ? state.chapters.find(c => c.id === chapterId) : null;
   const newSessionId = `sess_${Date.now()}`;
   const questions = [];
 
@@ -5918,14 +5977,14 @@ function createPracticeSession(exam, subject, chapterId, book, level, set, secti
     id: newSessionId,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
-    exam: exam || "NEET",
-    subject: subject || ch.subj,
-    chapterId: ch.id,
-    chapterName: ch.name,
-    book: book || "Coaching Module",
-    level: level || "Level 1",
-    set: set || "Exercise Drills",
-    section: section || "Section A",
+    exam: exam || "",
+    subject: subject || "",
+    chapterId: ch ? ch.id : "",
+    chapterName: ch ? ch.name : "",
+    book: book || "",
+    level: level || "",
+    set: set || "",
+    section: section || "",
     activeSheetIndex: 0,
     sheets: [initialSheet]
   };
@@ -5936,6 +5995,90 @@ function createPracticeSession(exam, subject, chapterId, book, level, set, secti
   state.activeSessionSubView = "omr";
   saveAllStorage();
   renderWorkspace();
+}
+
+function translateOptionStyle(optVal, fromStyle, toStyle) {
+  if (optVal === null || optVal === undefined || optVal === "") return null;
+  const val = String(optVal).toUpperCase();
+  if (!toStyle || fromStyle === toStyle) return optVal;
+  const numToLetter = { "1": "A", "2": "B", "3": "C", "4": "D", "5": "E" };
+  const letterToNum = { "A": "1", "B": "2", "C": "3", "D": "4", "E": "5" };
+  if (toStyle === "ABCD") return numToLetter[val] || val;
+  return letterToNum[val] || val;
+}
+
+function findCarriedCorrectOption(session, sourceSheet, qNum, sourceRef, targetOptStyle) {
+  if (!session || !Array.isArray(session.sheets)) return null;
+
+  // 1. Check direct sourceSheet first
+  if (sourceSheet && Array.isArray(sourceSheet.questions)) {
+    const direct = sourceSheet.questions.find(item => item.qNum === qNum && item.correctOption !== null && item.correctOption !== undefined);
+    if (direct) {
+      return translateOptionStyle(direct.correctOption, sourceSheet.optionStyle, targetOptStyle);
+    }
+  }
+
+  // 2. Check explicit sourceRef sheet
+  if (sourceRef && sourceRef.sheetId) {
+    const refSheet = session.sheets.find(sh => sh.id === sourceRef.sheetId);
+    if (refSheet && Array.isArray(refSheet.questions)) {
+      const refQ = refSheet.questions.find(item => item.qNum === (sourceRef.origQNum || qNum) && item.correctOption !== null && item.correctOption !== undefined);
+      if (refQ) {
+        return translateOptionStyle(refQ.correctOption, refSheet.optionStyle, targetOptStyle);
+      }
+    }
+  }
+
+  // 3. Walk all existing sheets backwards for matching question number (excluding d3_unseen fresh Qs if unrelated? No, check matching origQNum or qNum)
+  const targetOrigNum = (sourceRef && sourceRef.origQNum) ? sourceRef.origQNum : qNum;
+  for (let i = session.sheets.length - 1; i >= 0; i--) {
+    const sh = session.sheets[i];
+    if (!sh || !Array.isArray(sh.questions)) continue;
+    const match = sh.questions.find(item =>
+      (item.qNum === targetOrigNum || item.qNum === qNum) &&
+      item.correctOption !== null && item.correctOption !== undefined
+    );
+    if (match) {
+      return translateOptionStyle(match.correctOption, sh.optionStyle, targetOptStyle);
+    }
+  }
+  return null;
+}
+
+function syncKeysFromPreviousSheets(sessionId, sheetIndex) {
+  const session = state.sessions ? state.sessions.find(s => s.id === sessionId) : null;
+  if (!session || !session.sheets || !session.sheets[sheetIndex]) return;
+  const sheet = session.sheets[sheetIndex];
+  const prevSheet = sheetIndex > 0 ? session.sheets[sheetIndex - 1] : null;
+  let syncedCount = 0;
+
+  sheet.questions.forEach(q => {
+    if (q.correctOption === null || q.correctOption === undefined) {
+      const foundKey = findCarriedCorrectOption(session, prevSheet, q.qNum, q.sourceRef, sheet.optionStyle);
+      if (foundKey !== null) {
+        q.correctOption = foundKey;
+        syncedCount++;
+        if (q.selectedOption !== null && q.selectedOption !== undefined && !q.isBlanked) {
+          if (String(q.selectedOption) === String(q.correctOption)) {
+            if (q.flag !== 'W') q.flag = 'C';
+          } else {
+            q.flag = 'X';
+          }
+          q.isAttempted = true;
+          q.flagOverridden = false;
+        }
+      }
+    }
+  });
+
+  if (syncedCount > 0) {
+    sheet.markingMode = true;
+    saveAllStorage();
+    renderWorkspace();
+    alert(`Synced ${syncedCount} Answer Key(s) from previous sheet(s) and updated grades.`);
+  } else {
+    alert("No missing answer keys found to carry over from previous sheets.");
+  }
 }
 
 // --- CUSTOM SHEET OF SESSION (Feature) ---
@@ -5949,7 +6092,7 @@ function openCustomSheetModal(sessionId) {
 
   const modalHtml = `
     <div style="font-size:12px;">
-      <p>Add a new custom sheet tab to the active session <strong>${session.chapterName}</strong>:</p>
+      <p>Add a new custom sheet tab to the active session <strong>${escapeHtml(session.chapterName || session.subject || 'Practice Session')}</strong>:</p>
 
       <details open class="collapsible-box" style="margin:8px 0;">
         <summary><span>${getAppIcon('practice')} 1. CUSTOM SHEET CONFIGURATION</span></summary>
@@ -5994,6 +6137,11 @@ function openCustomSheetModal(sessionId) {
               </select>
             </div>
           </div>
+
+          <div style="margin-top:10px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;">
+            <label><input type="checkbox" id="custCarryKeys" checked> Carry forward Marking Mode Answer Keys from previous sheets</label>
+            <label><input type="checkbox" id="custShowMarkingMode" ${currentSheet.markingMode ? 'checked' : ''}> Keep Marking Mode column visible on new sheet</label>
+          </div>
         </div>
       </details>
 
@@ -6017,6 +6165,8 @@ function executeCreateCustomSheet(sessionId) {
   const endQ = Math.max(startQ, parseInt(document.getElementById("custSheetEndQ")?.value) || (startQ + 29));
   const threshold = parseInt(document.getElementById("custSheetThreshold")?.value) || 90;
   const seedMode = document.getElementById("custSheetSeed")?.value || "blank";
+  const carryKeys = document.getElementById("custCarryKeys")?.checked !== false;
+  const showMarkingMode = Boolean(document.getElementById("custShowMarkingMode")?.checked);
 
   let questions = [];
   if (seedMode.startsWith("clone_") && currentSheet) {
@@ -6027,22 +6177,26 @@ function executeCreateCustomSheet(sessionId) {
       else if (seedMode === "clone_wx" && (q.flag === "W" || q.flag === "X")) include = true;
 
       if (include) {
+        const refObj = {
+          sheetId: currentSheet.id,
+          sheetName: currentSheet.name,
+          origQNum: q.sourceRef?.origQNum || q.qNum,
+          origFlag: q.sourceRef?.origFlag || q.flag,
+          origDeltaSec: q.sourceRef?.origDeltaSec || q.deltaTimeSec
+        };
+        const carriedKey = carryKeys
+          ? findCarriedCorrectOption(session, currentSheet, q.qNum, refObj, optStyle)
+          : null;
         questions.push({
           qNum: q.qNum,
           selectedOption: null,
-          correctOption: null,
+          correctOption: carriedKey,
           deltaTimeSec: 0,
           originalTimeSec: 0,
           flag: null,
           flagOverridden: false,
           errorType: q.errorType || "",
-          sourceRef: {
-            sheetId: currentSheet.id,
-            sheetName: currentSheet.name,
-            origQNum: q.sourceRef?.origQNum || q.qNum,
-            origFlag: q.sourceRef?.origFlag || q.flag,
-            origDeltaSec: q.sourceRef?.origDeltaSec || q.deltaTimeSec
-          }
+          sourceRef: refObj
         });
       }
     });
@@ -6050,10 +6204,13 @@ function executeCreateCustomSheet(sessionId) {
 
   if (questions.length === 0) {
     for (let i = startQ; i <= endQ; i++) {
+      const carriedKey = carryKeys
+        ? findCarriedCorrectOption(session, currentSheet, i, null, optStyle)
+        : null;
       questions.push({
         qNum: i,
         selectedOption: null,
-        correctOption: null,
+        correctOption: carriedKey,
         deltaTimeSec: 0,
         originalTimeSec: 0,
         flag: null,
@@ -6073,6 +6230,7 @@ function executeCreateCustomSheet(sessionId) {
     optionStyle: optStyle,
     thresholdSec: threshold,
     enableAutoWThreshold: true,
+    markingMode: showMarkingMode,
     activeQuestionIndex: 0,
     questionStartSessionSec: 0,
     nudgeDeltaSec: 0,
@@ -6112,7 +6270,7 @@ function openReviewGeneratorModal(sessionId) {
 
   const modalHtml = `
     <div style="font-size:12px;">
-      <p>Generate a decoupled Review Spreadsheet tab tied to <strong>${session.chapterName}</strong> (${currentSheet.name}).</p>
+      <p>Generate a decoupled Review Spreadsheet tab tied to <strong>${escapeHtml(session.chapterName || session.subject || 'Practice Session')}</strong> (${escapeHtml(currentSheet.name)}).</p>
 
       <details open class="collapsible-box" style="margin:8px 0;">
         <summary><span>${getAppIcon('flag-w')} 1. CHOOSE QUESTIONS BY FLAG COMBINATION</span></summary>
@@ -6155,6 +6313,10 @@ function openReviewGeneratorModal(sessionId) {
             <label>Add Fresh Unseen PYQs Count: </label>
             <input type="number" id="revUnseenCount" value="20" style="width:60px;">
           </div>
+          <div style="margin-top:10px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;">
+            <label><input type="checkbox" id="revCarryKeys" checked> Carry forward Marking Mode Answer Keys from previous sheet(s)</label>
+            <label><input type="checkbox" id="revShowMarkingMode" ${currentSheet.markingMode ? 'checked' : ''}> Keep Marking Mode column visible on review sheet</label>
+          </div>
         </div>
       </details>
 
@@ -6188,6 +6350,9 @@ function executeGenerateReviewSheet(sessionId) {
   const targetType = document.getElementById("revDayTarget")?.value || "d3_review";
   const startQ = parseInt(document.getElementById("revStartQ")?.value) || 1;
   const endQ = parseInt(document.getElementById("revEndQ")?.value) || 9999;
+  const carryKeys = document.getElementById("revCarryKeys")?.checked !== false;
+  const showMarkingMode = Boolean(document.getElementById("revShowMarkingMode")?.checked);
+  const targetOptStyle = currentSheet.optionStyle || "ABCD";
 
   let selectedFlags = [];
   if (incW) selectedFlags.push("W");
@@ -6197,22 +6362,26 @@ function executeGenerateReviewSheet(sessionId) {
   let reviewQuestions = [];
   currentSheet.questions.forEach(q => {
     if (q.qNum >= startQ && q.qNum <= endQ && selectedFlags.includes(q.flag)) {
+      const refObj = {
+        sheetId: currentSheet.id,
+        sheetName: currentSheet.name,
+        origQNum: q.sourceRef?.origQNum || q.qNum,
+        origFlag: q.sourceRef?.origFlag || q.flag,
+        origDeltaSec: q.sourceRef?.origDeltaSec || q.deltaTimeSec
+      };
+      const carriedKey = carryKeys
+        ? findCarriedCorrectOption(session, currentSheet, q.qNum, refObj, targetOptStyle)
+        : null;
       reviewQuestions.push({
         qNum: q.qNum,
         selectedOption: null,
-        correctOption: null,
+        correctOption: carriedKey,
         deltaTimeSec: 0,
         originalTimeSec: 0,
         flag: null,
         flagOverridden: false,
         errorType: q.errorType || "",
-        sourceRef: {
-          sheetId: currentSheet.id,
-          sheetName: currentSheet.name,
-          origQNum: q.sourceRef?.origQNum || q.qNum,
-          origFlag: q.sourceRef?.origFlag || q.flag,
-          origDeltaSec: q.sourceRef?.origDeltaSec || q.deltaTimeSec
-        }
+        sourceRef: refObj
       });
     }
   });
@@ -6251,9 +6420,10 @@ function executeGenerateReviewSheet(sessionId) {
     id: `sheet_${Date.now()}`,
     name: `Sheet ${session.sheets.length + 1}: ${sheetTitle} (${reviewQuestions.length} Qs)`,
     type: targetType,
-    optionStyle: currentSheet.optionStyle || "ABCD",
+    optionStyle: targetOptStyle,
     thresholdSec: currentSheet.thresholdSec || 90,
     enableAutoWThreshold: currentSheet.enableAutoWThreshold !== false,
+    markingMode: showMarkingMode,
     activeQuestionIndex: 0,
     questionStartSessionSec: 0,
     nudgeDeltaSec: 0,
@@ -6281,8 +6451,11 @@ function executeGenerateReviewSheet(sessionId) {
 function syncSessionToChapterGPS(sessionId) {
   const session = state.sessions ? state.sessions.find(s => s.id === sessionId) : null;
   if (!session) return;
-  const ch = state.chapters.find(c => c.id === session.chapterId);
-  if (!ch) return;
+  const ch = session.chapterId ? state.chapters.find(c => c.id === session.chapterId) : null;
+  if (!ch) {
+    alert("This session is not linked to a syllabus chapter (Chapter was left blank).");
+    return;
+  }
 
   const currentSheet = session.sheets[session.activeSheetIndex || 0];
   const attempted = currentSheet.questions.filter(q => (q.selectedOption !== null || q.flag !== null) && !q.isBlanked);
@@ -6551,7 +6724,7 @@ function getPracticeAnalysisHTML(session) {
       <div>
         <h2>[Session Performance &amp; Manual Rules Analysis]</h2>
         <div style="font-size:11px;color:var(--fg-muted);">
-          Chapter: <strong>${session.chapterName}</strong> | Exam: <strong>${session.exam}</strong> | Scope: <strong>${scopeTitle}</strong> | Filter: <strong>[${flagFilter}]</strong>
+          Chapter: <strong>${escapeHtml(session.chapterName || 'None')}</strong> | Exam: <strong>${escapeHtml(session.exam || 'None')}</strong> | Scope: <strong>${scopeTitle}</strong> | Filter: <strong>[${flagFilter}]</strong>
         </div>
       </div>
       <div class="flex-row">
@@ -6745,6 +6918,32 @@ function getPracticeAnalysisHTML(session) {
 }
 
 // --- CUMULATIVE STATS RENDERER (Line 27, task.md Item 4 & 5) ---
+function getSessionNormalizedField(s, fieldKey) {
+  if (!s) return "";
+  switch (fieldKey) {
+    case "subj": return s.subject || "General";
+    case "exam": return s.exam || "General Exam";
+    case "book": return s.book || "Unassigned Book";
+    case "level": return s.level || "General Level";
+    case "chapter": return s.chapterName || "Unassigned Chapter";
+    case "set": return s.set || "General Set";
+    case "section": return s.section || "General Section";
+    default: return "";
+  }
+}
+
+function getCumulativeUsedMap(sessions) {
+  const list = sessions || [];
+  return {
+    subj: [...new Set(list.map(s => getSessionNormalizedField(s, "subj")))].sort(),
+    exam: [...new Set(list.map(s => getSessionNormalizedField(s, "exam")))].sort(),
+    book: [...new Set(list.map(s => getSessionNormalizedField(s, "book")))].sort(),
+    level: [...new Set(list.map(s => getSessionNormalizedField(s, "level")))].sort(),
+    set: [...new Set(list.map(s => getSessionNormalizedField(s, "set")))].sort(),
+    section: [...new Set(list.map(s => getSessionNormalizedField(s, "section")))].sort()
+  };
+}
+
 function getSelectedItemsForFilter(fieldKey, usedList) {
   if (!state.cumulativeStatsFilter) return [...usedList];
   const val = state.cumulativeStatsFilter[fieldKey];
@@ -6756,15 +6955,7 @@ function getSelectedItemsForFilter(fieldKey, usedList) {
 
 function toggleCumulativeStatsFilterItem(fieldKey, val) {
   if (!state.cumulativeStatsFilter) state.cumulativeStatsFilter = { matchMode: "AND" };
-  const sessions = state.sessions || [];
-  const usedMap = {
-    subj: [...new Set(sessions.map(s => s.subject).filter(Boolean))].sort(),
-    exam: [...new Set(sessions.map(s => s.exam).filter(Boolean))].sort(),
-    book: [...new Set(sessions.map(s => s.book).filter(Boolean))].sort(),
-    level: [...new Set(sessions.map(s => s.level).filter(Boolean))].sort(),
-    set: [...new Set(sessions.map(s => s.set).filter(Boolean))].sort(),
-    section: [...new Set(sessions.map(s => s.section).filter(Boolean))].sort()
-  };
+  const usedMap = getCumulativeUsedMap(state.sessions);
   const usedList = usedMap[fieldKey] || [];
   let cur = getSelectedItemsForFilter(fieldKey, usedList);
   if (cur.includes(val)) {
@@ -6779,15 +6970,7 @@ function toggleCumulativeStatsFilterItem(fieldKey, val) {
 
 function selectAllCumulativeStatsFilter(fieldKey) {
   if (!state.cumulativeStatsFilter) state.cumulativeStatsFilter = { matchMode: "AND" };
-  const sessions = state.sessions || [];
-  const usedMap = {
-    subj: [...new Set(sessions.map(s => s.subject).filter(Boolean))].sort(),
-    exam: [...new Set(sessions.map(s => s.exam).filter(Boolean))].sort(),
-    book: [...new Set(sessions.map(s => s.book).filter(Boolean))].sort(),
-    level: [...new Set(sessions.map(s => s.level).filter(Boolean))].sort(),
-    set: [...new Set(sessions.map(s => s.set).filter(Boolean))].sort(),
-    section: [...new Set(sessions.map(s => s.section).filter(Boolean))].sort()
-  };
+  const usedMap = getCumulativeUsedMap(state.sessions);
   state.cumulativeStatsFilter[fieldKey] = [...(usedMap[fieldKey] || [])];
   saveAllStorage();
   renderWorkspace();
@@ -6795,15 +6978,7 @@ function selectAllCumulativeStatsFilter(fieldKey) {
 
 function invertCumulativeStatsFilter(fieldKey) {
   if (!state.cumulativeStatsFilter) state.cumulativeStatsFilter = { matchMode: "AND" };
-  const sessions = state.sessions || [];
-  const usedMap = {
-    subj: [...new Set(sessions.map(s => s.subject).filter(Boolean))].sort(),
-    exam: [...new Set(sessions.map(s => s.exam).filter(Boolean))].sort(),
-    book: [...new Set(sessions.map(s => s.book).filter(Boolean))].sort(),
-    level: [...new Set(sessions.map(s => s.level).filter(Boolean))].sort(),
-    set: [...new Set(sessions.map(s => s.set).filter(Boolean))].sort(),
-    section: [...new Set(sessions.map(s => s.section).filter(Boolean))].sort()
-  };
+  const usedMap = getCumulativeUsedMap(state.sessions);
   const usedList = usedMap[fieldKey] || [];
   const cur = getSelectedItemsForFilter(fieldKey, usedList);
   state.cumulativeStatsFilter[fieldKey] = usedList.filter(x => !cur.includes(x));
@@ -6856,13 +7031,14 @@ function getCumulativeStatsHTML(filterSubj = "All") {
   const matchMode = cumFilter.matchMode || "AND";
   const flagFilter = state.analysisFlagFilter || "ALL";
 
-  // Distinct used classifications across all saved sessions
-  const usedSubjs = [...new Set(sessions.map(s => s.subject).filter(Boolean))].sort();
-  const usedExams = [...new Set(sessions.map(s => s.exam).filter(Boolean))].sort();
-  const usedBooks = [...new Set(sessions.map(s => s.book).filter(Boolean))].sort();
-  const usedLevels = [...new Set(sessions.map(s => s.level).filter(Boolean))].sort();
-  const usedSets = [...new Set(sessions.map(s => s.set).filter(Boolean))].sort();
-  const usedSections = [...new Set(sessions.map(s => s.section).filter(Boolean))].sort();
+  // Distinct used classifications across all saved sessions (including normalized blank values)
+  const usedMap = getCumulativeUsedMap(sessions);
+  const usedSubjs = usedMap.subj;
+  const usedExams = usedMap.exam;
+  const usedBooks = usedMap.book;
+  const usedLevels = usedMap.level;
+  const usedSets = usedMap.set;
+  const usedSections = usedMap.section;
 
   const selSubjs = getSelectedItemsForFilter('subj', usedSubjs);
   const selExams = getSelectedItemsForFilter('exam', usedExams);
@@ -6882,12 +7058,12 @@ function getCumulativeStatsHTML(filterSubj = "All") {
 
   const filtered = sessions.filter(s => {
     const checks = [];
-    if (usedSubjs.length > 0) checks.push(selSubjs.includes(s.subject || "General"));
-    if (usedExams.length > 0) checks.push(selExams.includes(s.exam || "General Exam"));
-    if (usedBooks.length > 0) checks.push(selBooks.includes(s.book || "Unassigned Book"));
-    if (usedLevels.length > 0) checks.push(selLevels.includes(s.level || "General Level"));
-    if (usedSets.length > 0) checks.push(selSets.includes(s.set || "General Set"));
-    if (usedSections.length > 0) checks.push(selSections.includes(s.section || "General Section"));
+    if (usedSubjs.length > 0) checks.push(selSubjs.includes(getSessionNormalizedField(s, 'subj')));
+    if (usedExams.length > 0) checks.push(selExams.includes(getSessionNormalizedField(s, 'exam')));
+    if (usedBooks.length > 0) checks.push(selBooks.includes(getSessionNormalizedField(s, 'book')));
+    if (usedLevels.length > 0) checks.push(selLevels.includes(getSessionNormalizedField(s, 'level')));
+    if (usedSets.length > 0) checks.push(selSets.includes(getSessionNormalizedField(s, 'set')));
+    if (usedSections.length > 0) checks.push(selSections.includes(getSessionNormalizedField(s, 'section')));
 
     if (checks.length === 0) return true;
     return matchMode === "OR" ? checks.some(Boolean) : checks.every(Boolean);
@@ -6962,7 +7138,7 @@ function getCumulativeStatsHTML(filterSubj = "All") {
         <div class="stats-filter-card-body">
           ${usedList.map(item => {
             const isChecked = selectedList.includes(item);
-            const count = sessions.filter(s => (s[fieldKey === 'subj' ? 'subject' : fieldKey] || (fieldKey === 'book' ? 'Unassigned Book' : 'General')) === item).length;
+            const count = sessions.filter(s => getSessionNormalizedField(s, fieldKey) === item).length;
             return `
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:2px 0;user-select:none;font-size:11px;">
                 <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleCumulativeStatsFilterItem('${fieldKey}', '${escapeHtml(item)}')">
@@ -7315,8 +7491,7 @@ function getPracticeSessionHTML() {
 
   if (!activeSession || state.activeSessionSubView === "start" || state.activeSessionSubView === "resume") {
     const subjects = getSubjectList();
-    const defaultSubj = subjects[0] || "Physics";
-    const chapters = state.chapters.filter(c => c.subj === defaultSubj);
+    const chapters = state.chapters || [];
 
     const m = state.customMetadata || {
       exams: ["JEE Advanced", "JEE Main", "NEET", "IAT / NEST", "Custom Drill"],
@@ -7340,7 +7515,7 @@ function getPracticeSessionHTML() {
         <!-- 1. START NEW SESSION FORM -->
         <div class="box">
           <div class="box-header"><span>1. START NEW PRACTICE SESSION</span><span class="tag">D0 ACQUISITION</span></div>
-          <p style="font-size:11.5px;color:var(--fg-muted);">Initialize a live OMR drill tied to a specific chapter, book/source, set, and exam:</p>
+          <p style="font-size:11.5px;color:var(--fg-muted);">Initialize a live OMR drill (all identifiers default to blank until selected):</p>
 
           <details open class="collapsible-box" style="margin-top:8px;">
             <summary><span>${getAppIcon('reference')} Target Exam, Subject &amp; Chapter</span></summary>
@@ -7352,14 +7527,16 @@ function getPracticeSessionHTML() {
                     <button style="padding:0 4px;font-size:9px;" onclick="promptAddCustomMetadata('exams')">${getAppIcon('add')} + Custom</button>
                   </div>
                   <select id="newSessExam" style="width:100%;margin-top:2px;" onchange="onExamPresetSelect(this.value)">
-                    ${(m.exams || []).map(e => `<option value="${e}" ${e === (state.practiceSettings?.exam || "NEET") ? 'selected' : ''}>${e}</option>`).join('')}
+                    <option value="" selected>-- Blank / None --</option>
+                    ${(m.exams || []).map(e => `<option value="${escapeHtml(e)}">${escapeHtml(e)}</option>`).join('')}
                   </select>
                 </div>
 
                 <div>
                   <label style="font-size:11px;font-weight:700;">Subject:</label>
                   <select id="newSessSubject" style="width:100%;margin-top:2px;" onchange="onNewSessSubjectChange(this.value)">
-                    ${subjects.map(s => `<option value="${s}">${s}</option>`).join('')}
+                    <option value="" selected>-- Blank / None --</option>
+                    ${subjects.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('')}
                   </select>
                 </div>
               </div>
@@ -7367,7 +7544,8 @@ function getPracticeSessionHTML() {
               <div style="margin-top:8px;">
                 <label style="font-size:11px;font-weight:700;">Chapter:</label>
                 <select id="newSessChapter" style="width:100%;margin-top:2px;">
-                  ${chapters.map(c => `<option value="${c.id}">[${c.type}] ${c.name} (${GPS_STAGES[c.stage].code})</option>`).join('')}
+                  <option value="" selected>-- Blank / None --</option>
+                  ${chapters.map(c => `<option value="${c.id}">[${c.subj} | ${c.type}] ${escapeHtml(c.name)} (${GPS_STAGES[c.stage].code})</option>`).join('')}
                 </select>
               </div>
             </div>
@@ -7383,7 +7561,8 @@ function getPracticeSessionHTML() {
                     <button style="padding:0 4px;font-size:9px;" onclick="promptAddCustomMetadata('books')">${getAppIcon('add')} + Custom</button>
                   </div>
                   <select id="newSessBook" style="width:100%;margin-top:2px;">
-                    ${(m.books || []).map(b => `<option value="${b}">${b}</option>`).join('')}
+                    <option value="" selected>-- Blank / None --</option>
+                    ${(m.books || []).map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('')}
                   </select>
                 </div>
 
@@ -7393,7 +7572,8 @@ function getPracticeSessionHTML() {
                     <button style="padding:0 4px;font-size:9px;" onclick="promptAddCustomMetadata('levels')">${getAppIcon('add')} + Custom</button>
                   </div>
                   <select id="newSessLevel" style="width:100%;margin-top:2px;">
-                    ${(m.levels || []).map(l => `<option value="${l}">${l}</option>`).join('')}
+                    <option value="" selected>-- Blank / None --</option>
+                    ${(m.levels || []).map(l => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('')}
                   </select>
                 </div>
               </div>
@@ -7405,7 +7585,8 @@ function getPracticeSessionHTML() {
                     <button style="padding:0 4px;font-size:9px;" onclick="promptAddCustomMetadata('sets')">${getAppIcon('add')} + Custom</button>
                   </div>
                   <select id="newSessSet" style="width:100%;margin-top:2px;">
-                    ${(m.sets || []).map(st => `<option value="${st}">${st}</option>`).join('')}
+                    <option value="" selected>-- Blank / None --</option>
+                    ${(m.sets || []).map(st => `<option value="${escapeHtml(st)}">${escapeHtml(st)}</option>`).join('')}
                   </select>
                 </div>
 
@@ -7415,7 +7596,8 @@ function getPracticeSessionHTML() {
                     <button style="padding:0 4px;font-size:9px;" onclick="promptAddCustomMetadata('sections')">${getAppIcon('add')} + Custom</button>
                   </div>
                   <select id="newSessSection" style="width:100%;margin-top:2px;">
-                    ${(m.sections || []).map(sec => `<option value="${sec}">${sec}</option>`).join('')}
+                    <option value="" selected>-- Blank / None --</option>
+                    ${(m.sections || []).map(sec => `<option value="${escapeHtml(sec)}">${escapeHtml(sec)}</option>`).join('')}
                   </select>
                 </div>
               </div>
@@ -7480,7 +7662,8 @@ function getPracticeSessionHTML() {
 
   const optLabels = (currentSheet.optionStyle === "1234") ? ["1", "2", "3", "4"] : ["A", "B", "C", "D"];
   const ttsMode = currentSheet.ttsMode || state.practiceSettings.ttsMode || "delta";
-  const ch = state.chapters.find(c => c.id === activeSession.chapterId);
+  const ch = activeSession.chapterId ? state.chapters.find(c => c.id === activeSession.chapterId) : null;
+  const loadedKeyCount = (currentSheet.questions || []).filter(q => q.correctOption !== null && q.correctOption !== undefined).length;
 
   return `
   <div>
@@ -7488,11 +7671,12 @@ function getPracticeSessionHTML() {
     <div class="flex-row" style="justify-content:space-between;margin-bottom:8px;">
       <div>
         <div style="font-size:16px;font-weight:700;">
-          [Session: ${activeSession.chapterName}] <span class="tag">${activeSession.exam}</span>
+          [Session: ${escapeHtml(activeSession.chapterName || activeSession.subject || 'General Practice')}]
+          ${activeSession.exam ? `<span class="tag">${escapeHtml(activeSession.exam)}</span>` : ''}
           ${ch ? `<span class="tag" style="background:var(--fg);color:var(--bg);">${GPS_STAGES[ch.stage].code}</span>` : ''}
         </div>
         <div style="font-size:11px;color:var(--fg-muted);">
-          Source: <strong>${activeSession.book}</strong> | Level: <strong>${activeSession.level}</strong> | Set: <strong>${activeSession.set}</strong> | Section: <strong>${activeSession.section}</strong>
+          Source: <strong>${escapeHtml(activeSession.book || '—')}</strong> | Level: <strong>${escapeHtml(activeSession.level || '—')}</strong> | Set: <strong>${escapeHtml(activeSession.set || '—')}</strong> | Section: <strong>${escapeHtml(activeSession.section || '—')}</strong>
         </div>
       </div>
       <div class="flex-row">
@@ -7607,13 +7791,18 @@ function getPracticeSessionHTML() {
           ${getAppIcon('check')} [Marking Mode: ${currentSheet.markingMode ? 'ENABLED' : 'DISABLED'}]
         </button>
         <span style="font-size:11px;color:var(--fg-muted);">
-          ${currentSheet.markingMode ? 'Marking Mode active: Correct keys auto-grade entered answers into [C] or [X] (preserves [W])' : 'Click to enable Answer Key column & auto-grading'}
+          ${currentSheet.markingMode
+            ? `Marking Mode active (${loadedKeyCount}/${currentSheet.questions.length} keys): auto-grades entered answers into [C] or [X] (preserves [W])`
+            : (loadedKeyCount > 0
+                ? `${loadedKeyCount}/${currentSheet.questions.length} answer key(s) loaded (auto-grades on click); toggle Marking Mode to view/edit`
+                : 'Click to enable Answer Key column & auto-grading')}
         </span>
       </div>
       <div class="flex-row" style="gap:4px;">
         <button style="padding:2px 8px;font-size:10.5px;" onclick="toggleFlagIconMode()" title="Toggle Question Outcome Flag buttons between SVG icons and text [C]/[W]/[X] (independent of rest of site)">
           ${getAppIcon('icon-mode')} [Flag Icons: ${state.practiceSettings?.flagIconMode === 'text' ? 'TEXT' : (state.practiceSettings?.flagIconMode === 'icons' ? 'ICONS' : 'AUTO')}]
         </button>
+        ${activeSession.sheets.length > 1 ? `<button style="padding:2px 8px;font-size:10.5px;" onclick="syncKeysFromPreviousSheets('${activeSession.id}', ${currentSheetIndex})" title="Carry forward any missing answer keys from previous sheets in this session">${getAppIcon('refresh')}[Sync Keys from Prev]</button>` : ''}
         <button style="padding:2px 8px;font-size:10.5px;" onclick="openBulkKeyEntryModal('${activeSession.id}', ${currentSheetIndex})" title="Paste continuous or numbered answer key text to auto-grade entire sheet">[Bulk Key Entry...]</button>
         <button style="padding:2px 8px;font-size:10.5px;color:var(--status-x);border-color:var(--status-x);" onclick="clearSheetKeys('${activeSession.id}', ${currentSheetIndex})" title="Clear all answer keys from current sheet">[Clear Keys]</button>
       </div>
@@ -7786,8 +7975,9 @@ function viewSessionAnalysis(sessionId) {
 function onNewSessSubjectChange(subj) {
   const chSel = document.getElementById("newSessChapter");
   if (!chSel) return;
-  const filtered = state.chapters.filter(c => c.subj === subj);
-  chSel.innerHTML = filtered.map(c => `<option value="${c.id}">[${c.type}] ${c.name} (${GPS_STAGES[c.stage].code})</option>`).join('');
+  const filtered = subj ? state.chapters.filter(c => c.subj === subj) : state.chapters;
+  chSel.innerHTML = `<option value="" selected>-- Blank / None --</option>` +
+    filtered.map(c => `<option value="${c.id}">${subj ? `[${c.type}]` : `[${c.subj} | ${c.type}]`} ${escapeHtml(c.name)} (${GPS_STAGES[c.stage].code})</option>`).join('');
 }
 
 function onExamPresetSelect(examName) {
@@ -7805,7 +7995,7 @@ function onExamPresetSelect(examName) {
   };
 
   if (threshInput) {
-    threshInput.value = thresholds[examName] || 90;
+    threshInput.value = examName ? (thresholds[examName] || state.practiceSettings?.defaultThresholdSec || 90) : (state.practiceSettings?.defaultThresholdSec || 90);
   }
 
   if (examName === "NEET") {
@@ -7836,13 +8026,13 @@ function updateNewSessCountDisplay() {
 }
 
 function onStartNewSessionSubmit() {
-  const exam = document.getElementById("newSessExam")?.value || "NEET";
-  const subject = document.getElementById("newSessSubject")?.value || "Physics";
-  const chapterId = document.getElementById("newSessChapter")?.value || state.chapters[0].id;
-  const book = document.getElementById("newSessBook")?.value || "Coaching Module";
-  const level = document.getElementById("newSessLevel")?.value || "Level 1";
-  const set = document.getElementById("newSessSet")?.value || "Exercise Drills";
-  const section = document.getElementById("newSessSection")?.value || "Section A";
+  const exam = document.getElementById("newSessExam")?.value ?? "";
+  const subject = document.getElementById("newSessSubject")?.value ?? "";
+  const chapterId = document.getElementById("newSessChapter")?.value ?? "";
+  const book = document.getElementById("newSessBook")?.value ?? "";
+  const level = document.getElementById("newSessLevel")?.value ?? "";
+  const set = document.getElementById("newSessSet")?.value ?? "";
+  const section = document.getElementById("newSessSection")?.value ?? "";
   const startQ = parseInt(document.getElementById("newSessStartQ")?.value) || 1;
   const endQ = parseInt(document.getElementById("newSessEndQ")?.value) || (startQ + 29);
   const optStyle = document.getElementById("newSessOptStyle")?.value || "1234";
@@ -7981,7 +8171,7 @@ function getLivePracticeDashWidgetHTML() {
         <div style="margin-top:8px;">
           ${lastSess ? `
             <div style="font-size:11px;margin-bottom:6px;">
-              Recent: <strong>${lastSess.chapterName}</strong> (${lastSess.exam})
+              Recent: <strong>${escapeHtml(lastSess.chapterName || lastSess.subject || 'Practice Session')}</strong> ${lastSess.exam ? `(${escapeHtml(lastSess.exam)})` : ''}
             </div>
             <button class="active" style="width:100%;padding:4px;" onclick="resumePracticeSession('${lastSess.id}')">
               [Resume Recent Session]
@@ -8202,6 +8392,176 @@ function deleteChapter(chId) {
   if (state.selectedChapterId === chId && state.chapters.length) {
     state.selectedChapterId = state.chapters[0].id;
   }
+  saveAllStorage();
+  renderWorkspace();
+}
+
+let draggedTrackerChId = null;
+
+function moveChapterByStep(chId, dir, filterSubj = "All") {
+  const matchingIndices = [];
+  state.chapters.forEach((c, i) => {
+    if (filterSubj === "All" || c.subj === filterSubj) {
+      matchingIndices.push(i);
+    }
+  });
+  const curGlobalIdx = state.chapters.findIndex(c => c.id === chId);
+  const posInMatch = matchingIndices.indexOf(curGlobalIdx);
+  if (posInMatch === -1) return;
+
+  const targetMatchPos = posInMatch + dir;
+  if (targetMatchPos < 0 || targetMatchPos >= matchingIndices.length) return;
+
+  const targetGlobalIdx = matchingIndices[targetMatchPos];
+  const temp = state.chapters[curGlobalIdx];
+  state.chapters[curGlobalIdx] = state.chapters[targetGlobalIdx];
+  state.chapters[targetGlobalIdx] = temp;
+
+  saveAllStorage();
+  renderWorkspace();
+}
+
+function moveChapterToPosition(chId, filterSubj = "All") {
+  const visible = filterSubj === "All"
+    ? state.chapters
+    : state.chapters.filter(c => c.subj === filterSubj);
+  const curVisIdx = visible.findIndex(c => c.id === chId);
+  if (curVisIdx === -1) return;
+  const ch = visible[curVisIdx];
+
+  const input = prompt(`Move "${ch.name}" (currently #${curVisIdx + 1} of ${visible.length}) to position # (1-${visible.length}):`, String(curVisIdx + 1));
+  if (input === null) return;
+  const targetPos = parseInt(input, 10);
+  if (isNaN(targetPos) || targetPos < 1 || targetPos > visible.length) {
+    alert(`Invalid position. Enter a number between 1 and ${visible.length}.`);
+    return;
+  }
+  const targetVisIdx = targetPos - 1;
+  if (targetVisIdx === curVisIdx) return;
+
+  const targetChId = visible[targetVisIdx].id;
+  const fromGlobal = state.chapters.findIndex(c => c.id === chId);
+  const [moved] = state.chapters.splice(fromGlobal, 1);
+  let toGlobal = state.chapters.findIndex(c => c.id === targetChId);
+  if (curVisIdx < targetVisIdx) toGlobal += 1;
+  state.chapters.splice(toGlobal, 0, moved);
+
+  saveAllStorage();
+  renderWorkspace();
+}
+
+function onChapterDragStart(e, chId) {
+  draggedTrackerChId = chId;
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", chId);
+  }
+}
+
+function onChapterDragOver(e) {
+  if (!draggedTrackerChId) return;
+  e.preventDefault();
+  const row = e.currentTarget;
+  if (!row || row.dataset.chId === draggedTrackerChId) return;
+  const rect = row.getBoundingClientRect();
+  const isBottom = (e.clientY - rect.top) > rect.height / 2;
+  row.classList.toggle("drag-over-bottom", isBottom);
+  row.classList.toggle("drag-over-top", !isBottom);
+}
+
+function onChapterDragLeave(e) {
+  const row = e.currentTarget;
+  if (row) {
+    row.classList.remove("drag-over-top", "drag-over-bottom");
+  }
+}
+
+function onChapterDrop(e, targetChId) {
+  e.preventDefault();
+  const row = e.currentTarget;
+  let isBottom = false;
+  if (row) {
+    const rect = row.getBoundingClientRect();
+    isBottom = (e.clientY - rect.top) > rect.height / 2;
+    row.classList.remove("drag-over-top", "drag-over-bottom");
+  }
+  if (!draggedTrackerChId || draggedTrackerChId === targetChId) {
+    draggedTrackerChId = null;
+    return;
+  }
+  const fromIdx = state.chapters.findIndex(c => c.id === draggedTrackerChId);
+  if (fromIdx === -1) {
+    draggedTrackerChId = null;
+    return;
+  }
+  const [moved] = state.chapters.splice(fromIdx, 1);
+  let toIdx = state.chapters.findIndex(c => c.id === targetChId);
+  if (toIdx === -1) {
+    state.chapters.push(moved);
+  } else {
+    if (isBottom) toIdx += 1;
+    state.chapters.splice(toIdx, 0, moved);
+  }
+  draggedTrackerChId = null;
+  saveAllStorage();
+  renderWorkspace();
+}
+
+function onChapterDragEnd() {
+  draggedTrackerChId = null;
+  document.querySelectorAll(".tracker-row-draggable").forEach(r => {
+    r.classList.remove("drag-over-top", "drag-over-bottom");
+  });
+}
+
+function sortTrackerChapters(criteria) {
+  const labels = {
+    stage_active: "Active / Highest Stage First",
+    stage_asc: "GPS Stage (0 -> 9)",
+    subj: "Subject",
+    name: "Chapter Name (A-Z)",
+    type: "Root Foundation First",
+    acc: "Accuracy (High -> Low)",
+    d0: "D0 Date",
+    default: "Default Syllabus Order"
+  };
+  if (!confirm(`Reorganize all chapters using "${labels[criteria] || criteria}"?\nThis updates chapter order across Chapter GPS and selectors.`)) {
+    return;
+  }
+
+  if (criteria === "default") {
+    const orderMap = new Map();
+    DEFAULT_CHAPTERS.forEach((c, idx) => orderMap.set(c.id, idx));
+    state.chapters.sort((a, b) => {
+      const ia = orderMap.has(a.id) ? orderMap.get(a.id) : Number.MAX_SAFE_INTEGER;
+      const ib = orderMap.has(b.id) ? orderMap.get(b.id) : Number.MAX_SAFE_INTEGER;
+      return ia - ib;
+    });
+  } else if (criteria === "stage_active") {
+    state.chapters.sort((a, b) => (b.stage || 0) - (a.stage || 0) || a.subj.localeCompare(b.subj));
+  } else if (criteria === "stage_asc") {
+    state.chapters.sort((a, b) => (a.stage || 0) - (b.stage || 0) || a.subj.localeCompare(b.subj));
+  } else if (criteria === "subj") {
+    state.chapters.sort((a, b) => a.subj.localeCompare(b.subj));
+  } else if (criteria === "name") {
+    state.chapters.sort((a, b) => a.name.localeCompare(b.name));
+  } else if (criteria === "type") {
+    state.chapters.sort((a, b) => {
+      const ta = a.type === "Root" ? 0 : 1;
+      const tb = b.type === "Root" ? 0 : 1;
+      return ta - tb || a.subj.localeCompare(b.subj);
+    });
+  } else if (criteria === "acc") {
+    state.chapters.sort((a, b) => (b.acc || 0) - (a.acc || 0) || (b.stage || 0) - (a.stage || 0));
+  } else if (criteria === "d0") {
+    state.chapters.sort((a, b) => {
+      if (a.d0 && b.d0) return b.d0.localeCompare(a.d0);
+      if (a.d0) return -1;
+      if (b.d0) return 1;
+      return 0;
+    });
+  }
+
   saveAllStorage();
   renderWorkspace();
 }
