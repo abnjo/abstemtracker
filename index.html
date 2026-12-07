@@ -5890,6 +5890,7 @@ function getSessionHierarchyTreeHTML() {
                                                                 <div style="display:flex;gap:4px;flex-shrink:0;">
                                                                   <button class="active" style="padding:2px 8px;font-size:10.5px;" onclick="resumePracticeSession('${s.id}')">[Resume]</button>
                                                                   <button style="padding:2px 6px;font-size:10.5px;" onclick="viewSessionAnalysis('${s.id}')">[Analysis]</button>
+                                                                  <button style="padding:2px 6px;font-size:10.5px;" onclick="openEditSessionSheetModal('${s.id}', ${s.activeSheetIndex || 0})" title="Edit session &amp; sheet details">${getAppIcon('edit')}[Edit]</button>
                                                                   <button style="padding:2px 5px;font-size:10.5px;color:var(--status-x);border-color:var(--status-x);" onclick="deletePracticeSession('${s.id}')" title="Delete session">[x]</button>
                                                                 </div>
                                                               </div>
@@ -6442,6 +6443,325 @@ function executeGenerateReviewSheet(sessionId) {
 
   session.sheets.push(newSheet);
   session.activeSheetIndex = session.sheets.length - 1;
+  saveAllStorage();
+  closeModal();
+  renderWorkspace();
+}
+
+// --- EDIT SESSION & SHEET DETAILS MODAL ---
+function buildEditSelectOptions(list, currentVal) {
+  const opts = [...(list || [])];
+  if (currentVal && !opts.includes(currentVal)) {
+    opts.unshift(currentVal);
+  }
+  return `<option value="" ${!currentVal ? 'selected' : ''}>-- Blank / None --</option>` +
+    opts.map(v => `<option value="${escapeHtml(v)}" ${currentVal === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('');
+}
+
+function buildEditChapterOptions(subj, currentChapterId) {
+  const filtered = subj ? (state.chapters || []).filter(c => c.subj === subj) : (state.chapters || []);
+  const chaptersToShow = [...filtered];
+  if (currentChapterId && !chaptersToShow.some(c => c.id === currentChapterId)) {
+    const curCh = (state.chapters || []).find(c => c.id === currentChapterId);
+    if (curCh) chaptersToShow.unshift(curCh);
+  }
+  return `<option value="" ${!currentChapterId ? 'selected' : ''}>-- Blank / None --</option>` +
+    chaptersToShow.map(c =>
+      `<option value="${c.id}" ${c.id === currentChapterId ? 'selected' : ''}>${subj ? `[${c.type}]` : `[${c.subj} | ${c.type}]`} ${escapeHtml(c.name)} (${GPS_STAGES[c.stage].code})</option>`
+    ).join('');
+}
+
+function onEditSessSubjectChange(subj) {
+  const chSel = document.getElementById("editSessChapter");
+  if (!chSel) return;
+  const curVal = chSel.value;
+  chSel.innerHTML = buildEditChapterOptions(subj, curVal);
+}
+
+function addCustomMetaFromEditModal(metaType, selectId) {
+  if (!state.customMetadata) state.customMetadata = {};
+  const list = state.customMetadata[metaType] || [];
+  const labelMap = { exams: "Exam", books: "Book / Source", levels: "Difficulty Level", sets: "Problem Set", sections: "Section" };
+  const val = prompt(`Add New Custom ${labelMap[metaType] || metaType}:`);
+  if (!val || !val.trim()) return;
+  const cleanVal = val.trim();
+  if (!list.includes(cleanVal)) {
+    list.push(cleanVal);
+    state.customMetadata[metaType] = list;
+    saveAllStorage();
+  }
+  const sel = document.getElementById(selectId);
+  if (sel) {
+    sel.innerHTML = buildEditSelectOptions(state.customMetadata[metaType], cleanVal);
+    sel.value = cleanVal;
+  }
+}
+
+function onEditSheetSelectChange(sessionId, newSheetIdxStr) {
+  const session = state.sessions ? state.sessions.find(s => s.id === sessionId) : null;
+  if (!session || !session.sheets) return;
+  const idx = parseInt(newSheetIdxStr, 10);
+  const sh = session.sheets[idx];
+  if (!sh) return;
+
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
+
+  setVal("editSheetName", sh.name || "");
+  setVal("editSheetType", sh.type || "custom");
+  setVal("editSheetOptStyle", sh.optionStyle || "1234");
+  setVal("editSheetThreshold", sh.thresholdSec || 90);
+  setChk("editSheetAutoW", sh.enableAutoWThreshold !== false);
+  setVal("editSheetTTSMode", sh.ttsMode || "delta");
+  setVal("editSheetDeltaInt", sh.deltaIntervals || "30,60,90,120");
+  setVal("editSheetFullInt", sh.fullIntervals || "300,600,900");
+  setChk("editSheetBeeps", sh.enableBeeps !== false);
+  setChk("editSheetSpeech", sh.enableSpeech !== false);
+}
+
+function openEditSessionSheetModal(sessionId, sheetIndex = null, openSection = "both") {
+  const session = state.sessions ? state.sessions.find(s => s.id === sessionId) : null;
+  if (!session) return;
+
+  const targetIdx = (sheetIndex !== null && sheetIndex !== undefined && session.sheets && session.sheets[sheetIndex])
+    ? sheetIndex
+    : (session.activeSheetIndex || 0);
+  const sheet = (session.sheets && session.sheets[targetIdx]) ? session.sheets[targetIdx] : null;
+  const subjects = getSubjectList();
+
+  const m = state.customMetadata || {
+    exams: ["JEE Advanced", "JEE Main", "NEET", "IAT / NEST", "Custom Drill"],
+    books: ["Coaching Module", "NCERT Textbook", "HC Verma", "Cengage", "DC Pandey", "MS Chouhan", "PYQ 37-Year", "Reference Book"],
+    levels: ["Level 1", "Level 2", "Level 3", "Olympiad", "Advanced Mastery"],
+    sets: ["Exercise Drills", "Worked Examples", "Try Yourself", "Illustrations", "Set 1", "Set 2", "PYQ"],
+    sections: ["Section A", "Section B", "Section C", "Section D", "Numerical"]
+  };
+
+  const sessionOpen = (openSection === "both" || openSection === "session") ? "open" : "";
+  const sheetOpen = (openSection === "both" || openSection === "sheet") ? "open" : "";
+
+  const modalHtml = `
+    <div style="font-size:12px;">
+      <details ${sessionOpen} class="collapsible-box" style="margin:6px 0;">
+        <summary><span>${getAppIcon('reference')} 1. EDIT SESSION DETAILS &amp; IDENTIFIERS</span></summary>
+        <div class="collapsible-body">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <div class="flex-row" style="justify-content:space-between;">
+                <label style="font-size:11px;font-weight:700;">Target Exam:</label>
+                <button type="button" style="padding:0 4px;font-size:9px;" onclick="addCustomMetaFromEditModal('exams', 'editSessExam')">${getAppIcon('add')} + Custom</button>
+              </div>
+              <select id="editSessExam" style="width:100%;margin-top:2px;">
+                ${buildEditSelectOptions(m.exams, session.exam || "")}
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:700;">Subject:</label>
+              <select id="editSessSubject" style="width:100%;margin-top:2px;" onchange="onEditSessSubjectChange(this.value)">
+                ${buildEditSelectOptions(subjects, session.subject || "")}
+              </select>
+            </div>
+          </div>
+
+          <div style="margin-top:8px;">
+            <label style="font-size:11px;font-weight:700;">Chapter:</label>
+            <select id="editSessChapter" style="width:100%;margin-top:2px;">
+              ${buildEditChapterOptions(session.subject || "", session.chapterId || "")}
+            </select>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+            <div>
+              <div class="flex-row" style="justify-content:space-between;">
+                <label style="font-size:11px;font-weight:700;">Book / Source:</label>
+                <button type="button" style="padding:0 4px;font-size:9px;" onclick="addCustomMetaFromEditModal('books', 'editSessBook')">${getAppIcon('add')} + Custom</button>
+              </div>
+              <select id="editSessBook" style="width:100%;margin-top:2px;">
+                ${buildEditSelectOptions(m.books, session.book || "")}
+              </select>
+            </div>
+            <div>
+              <div class="flex-row" style="justify-content:space-between;">
+                <label style="font-size:11px;font-weight:700;">Level:</label>
+                <button type="button" style="padding:0 4px;font-size:9px;" onclick="addCustomMetaFromEditModal('levels', 'editSessLevel')">${getAppIcon('add')} + Custom</button>
+              </div>
+              <select id="editSessLevel" style="width:100%;margin-top:2px;">
+                ${buildEditSelectOptions(m.levels, session.level || "")}
+              </select>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+            <div>
+              <div class="flex-row" style="justify-content:space-between;">
+                <label style="font-size:11px;font-weight:700;">Problem Set:</label>
+                <button type="button" style="padding:0 4px;font-size:9px;" onclick="addCustomMetaFromEditModal('sets', 'editSessSet')">${getAppIcon('add')} + Custom</button>
+              </div>
+              <select id="editSessSet" style="width:100%;margin-top:2px;">
+                ${buildEditSelectOptions(m.sets, session.set || "")}
+              </select>
+            </div>
+            <div>
+              <div class="flex-row" style="justify-content:space-between;">
+                <label style="font-size:11px;font-weight:700;">Section:</label>
+                <button type="button" style="padding:0 4px;font-size:9px;" onclick="addCustomMetaFromEditModal('sections', 'editSessSection')">${getAppIcon('add')} + Custom</button>
+              </div>
+              <select id="editSessSection" style="width:100%;margin-top:2px;">
+                ${buildEditSelectOptions(m.sections, session.section || "")}
+              </select>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      ${sheet ? `
+        <details ${sheetOpen} class="collapsible-box" style="margin:8px 0;">
+          <summary><span>${getAppIcon('edit')} 2. EDIT SHEET DETAILS &amp; SETTINGS</span></summary>
+          <div class="collapsible-body">
+            ${session.sheets.length > 1 ? `
+              <div style="margin-bottom:8px;">
+                <label style="font-size:11px;font-weight:700;">Target Sheet to Edit:</label>
+                <select id="editTargetSheetIdx" style="width:100%;margin-top:2px;" onchange="onEditSheetSelectChange('${sessionId}', this.value)">
+                  ${session.sheets.map((sh, i) => `<option value="${i}" ${i === targetIdx ? 'selected' : ''}>${escapeHtml(sh.name || `Sheet ${i + 1}`)}</option>`).join('')}
+                </select>
+              </div>
+            ` : `<input type="hidden" id="editTargetSheetIdx" value="${targetIdx}">`}
+
+            <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;">
+              <div>
+                <label style="font-size:11px;font-weight:700;">Sheet Title / Name:</label>
+                <input type="text" id="editSheetName" value="${escapeHtml(sheet.name || '')}" style="width:100%;margin-top:2px;">
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;">Sheet Type (Milestone):</label>
+                <select id="editSheetType" style="width:100%;margin-top:2px;">
+                  <option value="d0" ${sheet.type === 'd0' ? 'selected' : ''}>D0 Initial Drill</option>
+                  <option value="d3_review" ${sheet.type === 'd3_review' ? 'selected' : ''}>Day 3 (D3) Review</option>
+                  <option value="d3_unseen" ${sheet.type === 'd3_unseen' ? 'selected' : ''}>Day 3 Unseen PYQs</option>
+                  <option value="d7_review" ${sheet.type === 'd7_review' ? 'selected' : ''}>Day 7 (D7) Cold Review</option>
+                  <option value="d21_mock" ${sheet.type === 'd21_mock' ? 'selected' : ''}>Day 21 (D21) Mock</option>
+                  <option value="custom" ${sheet.type === 'custom' ? 'selected' : ''}>Custom Sheet</option>
+                  <option value="drill" ${sheet.type === 'drill' ? 'selected' : ''}>Practice Drill</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px;">
+              <div>
+                <label style="font-size:11px;font-weight:700;">Option Style:</label>
+                <select id="editSheetOptStyle" style="width:100%;margin-top:2px;">
+                  <option value="1234" ${sheet.optionStyle === '1234' ? 'selected' : ''}>1, 2, 3, 4</option>
+                  <option value="ABCD" ${sheet.optionStyle === 'ABCD' ? 'selected' : ''}>A, B, C, D</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;">Auto-[W] Threshold (s):</label>
+                <input type="number" id="editSheetThreshold" value="${sheet.thresholdSec || 90}" style="width:100%;margin-top:2px;">
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;">TTS Mode:</label>
+                <select id="editSheetTTSMode" style="width:100%;margin-top:2px;">
+                  <option value="delta" ${(sheet.ttsMode || 'delta') === 'delta' ? 'selected' : ''}>Delta TTS</option>
+                  <option value="full" ${sheet.ttsMode === 'full' ? 'selected' : ''}>Full TTS</option>
+                  <option value="mixed" ${sheet.ttsMode === 'mixed' ? 'selected' : ''}>Mixed TTS</option>
+                  <option value="off" ${sheet.ttsMode === 'off' ? 'selected' : ''}>Off</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+              <div>
+                <label style="font-size:11px;font-weight:700;">Delta Intervals (s):</label>
+                <input type="text" id="editSheetDeltaInt" value="${escapeHtml(sheet.deltaIntervals || '30,60,90,120')}" style="width:100%;margin-top:2px;">
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;">Full Session Intervals (s):</label>
+                <input type="text" id="editSheetFullInt" value="${escapeHtml(sheet.fullIntervals || '300,600,900')}" style="width:100%;margin-top:2px;">
+              </div>
+            </div>
+
+            <div style="margin-top:8px;display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;">
+              <label><input type="checkbox" id="editSheetAutoW" ${sheet.enableAutoWThreshold !== false ? 'checked' : ''}> Enable Auto-[W] Threshold</label>
+              <label><input type="checkbox" id="editSheetConvertOpts" checked> Convert existing options/keys if style changes</label>
+              <label><input type="checkbox" id="editSheetBeeps" ${sheet.enableBeeps !== false ? 'checked' : ''}> Beeps</label>
+              <label><input type="checkbox" id="editSheetSpeech" ${sheet.enableSpeech !== false ? 'checked' : ''}> Speech TTS</label>
+            </div>
+          </div>
+        </details>
+      ` : ''}
+
+      <div class="flex-row" style="justify-content:flex-end;margin-top:12px;gap:8px;">
+        <button onclick="closeModal()">Cancel</button>
+        <button class="active" onclick="saveEditSessionSheetDetails('${sessionId}', ${targetIdx})">[Save Changes]</button>
+      </div>
+    </div>
+  `;
+
+  openModal("Edit Session & Sheet Details", modalHtml);
+}
+
+function saveEditSessionSheetDetails(sessionId, fallbackSheetIndex = 0) {
+  const session = state.sessions ? state.sessions.find(s => s.id === sessionId) : null;
+  if (!session) return;
+
+  const exam = document.getElementById("editSessExam")?.value ?? "";
+  const subject = document.getElementById("editSessSubject")?.value ?? "";
+  const chapterId = document.getElementById("editSessChapter")?.value ?? "";
+  const book = document.getElementById("editSessBook")?.value ?? "";
+  const level = document.getElementById("editSessLevel")?.value ?? "";
+  const set = document.getElementById("editSessSet")?.value ?? "";
+  const section = document.getElementById("editSessSection")?.value ?? "";
+
+  const ch = chapterId ? (state.chapters || []).find(c => c.id === chapterId) : null;
+  session.exam = exam;
+  session.subject = subject;
+  session.chapterId = ch ? ch.id : "";
+  session.chapterName = ch ? ch.name : "";
+  session.book = book;
+  session.level = level;
+  session.set = set;
+  session.section = section;
+  session.updatedAt = new Date().toISOString();
+
+  const targetIdxInput = document.getElementById("editTargetSheetIdx")?.value;
+  const sheetIdx = targetIdxInput !== undefined && targetIdxInput !== "" ? parseInt(targetIdxInput, 10) : fallbackSheetIndex;
+  const sheet = (session.sheets && session.sheets[sheetIdx]) ? session.sheets[sheetIdx] : null;
+
+  if (sheet) {
+    const newName = document.getElementById("editSheetName")?.value.trim();
+    if (newName) sheet.name = newName;
+    sheet.type = document.getElementById("editSheetType")?.value || sheet.type || "custom";
+
+    const newOptStyle = document.getElementById("editSheetOptStyle")?.value || sheet.optionStyle || "1234";
+    const convertOpts = document.getElementById("editSheetConvertOpts")?.checked !== false;
+    if (sheet.optionStyle !== newOptStyle) {
+      if (convertOpts && Array.isArray(sheet.questions)) {
+        sheet.questions.forEach(q => {
+          if (q.selectedOption !== null && q.selectedOption !== undefined) {
+            q.selectedOption = translateOptionStyle(q.selectedOption, sheet.optionStyle, newOptStyle);
+          }
+          if (q.correctOption !== null && q.correctOption !== undefined) {
+            q.correctOption = translateOptionStyle(q.correctOption, sheet.optionStyle, newOptStyle);
+          }
+        });
+      }
+      sheet.optionStyle = newOptStyle;
+    }
+
+    sheet.thresholdSec = Math.max(1, parseInt(document.getElementById("editSheetThreshold")?.value, 10) || 90);
+    sheet.enableAutoWThreshold = Boolean(document.getElementById("editSheetAutoW")?.checked);
+    sheet.ttsMode = document.getElementById("editSheetTTSMode")?.value || "delta";
+    sheet.deltaIntervals = document.getElementById("editSheetDeltaInt")?.value.trim() || "30,60,90,120";
+    sheet.fullIntervals = document.getElementById("editSheetFullInt")?.value.trim() || "300,600,900";
+    sheet.enableBeeps = Boolean(document.getElementById("editSheetBeeps")?.checked);
+    sheet.enableSpeech = Boolean(document.getElementById("editSheetSpeech")?.checked);
+
+    if (activeTimerState.isRunning && activeTimerState.sessionId === sessionId && activeTimerState.sheetIndex === sheetIdx) {
+      appAudioTTS.deltaIntervals = sheet.deltaIntervals.split(",").map(x => parseInt(x.trim(), 10)).filter(x => !isNaN(x));
+      appAudioTTS.fullIntervals = sheet.fullIntervals.split(",").map(x => parseInt(x.trim(), 10)).filter(x => !isNaN(x));
+    }
+  }
+
   saveAllStorage();
   closeModal();
   renderWorkspace();
@@ -7682,6 +8002,7 @@ function getPracticeSessionHTML() {
       <div class="flex-row">
         <button onclick="toggleIconMode()" title="Toggle Minimal Monochrome Icons vs Text Mode">${getAppIcon('icon-mode')}[Mode: ${state.practiceSettings?.iconMode === 'text' ? 'Text' : 'Icons'}]</button>
         <button onclick="setPracticeSessionSubView('analysis')">${getAppIcon('chart')}[Session Analysis]</button>
+        <button onclick="openEditSessionSheetModal('${activeSession.id}', ${currentSheetIndex}, 'both')" title="Edit session metadata and active sheet details">${getAppIcon('edit')}[Edit Details]</button>
         <button onclick="openCustomSheetModal('${activeSession.id}')">${getAppIcon('add')}[+ Add Custom Sheet]</button>
         <button onclick="openReviewGeneratorModal('${activeSession.id}')">${getAppIcon('refresh')}[Generate Review Sheet]</button>
         <button style="border-color:var(--status-x);color:var(--status-x);" onclick="deletePracticeSheet('${activeSession.id}', ${currentSheetIndex})" title="Delete currently active sheet (${escapeHtml(currentSheet.name)})">${getAppIcon('del')}[Delete Sheet]</button>
@@ -7749,7 +8070,10 @@ function getPracticeSessionHTML() {
       <button class="sheet-tab-btn" style="border-style:dashed;" onclick="openReviewGeneratorModal('${activeSession.id}')">
         ${getAppIcon('refresh')} [+ Spaced Review Sheet]
       </button>
-      <button class="sheet-tab-btn" style="border-color:var(--status-x);color:var(--status-x);margin-left:auto;" onclick="deletePracticeSheet('${activeSession.id}', ${currentSheetIndex})" title="Delete currently active sheet (${escapeHtml(currentSheet.name)})">
+      <button class="sheet-tab-btn" style="margin-left:auto;" onclick="openEditSessionSheetModal('${activeSession.id}', ${currentSheetIndex}, 'sheet')" title="Edit currently active sheet (${escapeHtml(currentSheet.name)}) &amp; session details">
+        ${getAppIcon('edit')} [Edit Sheet]
+      </button>
+      <button class="sheet-tab-btn" style="border-color:var(--status-x);color:var(--status-x);" onclick="deletePracticeSheet('${activeSession.id}', ${currentSheetIndex})" title="Delete currently active sheet (${escapeHtml(currentSheet.name)})">
         ${getAppIcon('del')} [Delete Sheet]
       </button>
     </div>
